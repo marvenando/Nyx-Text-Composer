@@ -564,7 +564,7 @@ window.TEXT_COMPOSER_PRESETS = [
     preview: { mode: "blur-whip", unit: "words", ease: "glitch" },
     ae: {
       ease: "glitch",
-      props: { position: [90, 0], blur: [48, 0], opacity: 0 }
+      props: { position: [-90, 0], blur: [48, 0], opacity: 0 }
     }
   },
 
@@ -1117,7 +1117,7 @@ window.TEXT_COMPOSER_PRESETS = [
   {
     id: "retro_vhs_wobble",
     name: "VHS Tracking Wobble",
-    category: "retro",
+    category: "loops",
     isLoop: true,
     tags: ["vhs", "tape", "analog", "wobble", "loop", "fx", "retro"],
     sampleText: "VHS 94",

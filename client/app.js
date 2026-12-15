@@ -24,8 +24,13 @@
     }
   };
 
-  // Active preview animation loops keyed by preset id
+  // Active preview animation entries keyed by preset id (driven by ONE shared RAF loop)
   var activeLoops = {};
+  var sharedRafId = 0;
+  var autoPlayObserver = null;
+  var isApplying = false;
+  var applyTimeoutId = 0;
+  var isUpdating = false;
   var SCRAMBLE_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&*";
 
   // DOM refs
@@ -35,6 +40,7 @@
   var elCountTransitions = document.getElementById("countTransitions");
   var elCountLoops = document.getElementById("countLoops");
   var elCategoryBar = document.getElementById("categoryBar");
+  var elGridContainer = document.getElementById("gridContainer");
   var elGrid = document.getElementById("presetGrid");
   var elEmpty = document.getElementById("emptyState");
   var elSearch = document.getElementById("searchInput");
@@ -68,7 +74,8 @@
   function loadFavorites() {
     try {
       var raw = localStorage.getItem(STORAGE_FAVS);
-      return raw ? JSON.parse(raw) : [];
+      var parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
     } catch (e) {
       return [];
     }
@@ -304,7 +311,7 @@
         var isLit = p > 0.15 && p < 0.92;
         var kScale = isLit ? 1.18 : 1.0;
         transform = "scale(" + kScale.toFixed(3) + ")";
-        el.style.color = isLit ? "var(--accent)" : "";
+        el.style.color = isLit ? "#ffd61f" : "";
         opacity = 1;
         break;
       case "outline-fill":
@@ -391,7 +398,7 @@
         opacity = p > 0.05 ? 1 : 0;
         break;
       case "archival-cut":
-        var tilt = (unitIdx % 2 === 0 ? -1 : 1) * inv * 12;
+        var tilt = -inv * 12;
         transform = "translate3d(0," + (-inv * 20).toFixed(1) + "px,0) rotate(" + tilt.toFixed(1) + "deg)";
         opacity = p > 0.05 ? 1 : 0;
         break;
@@ -606,7 +613,7 @@
         var jRot = (1 - p) * -12;
         letterSpacing = (0.06 + Math.max(0, 1 - p) * 0.32).toFixed(3) + "em";
         transform = "scale(" + Math.max(0.85, scJump).toFixed(3) + ") rotate(" + jRot.toFixed(1) + "deg) translate3d(" + jShake.toFixed(1) + "px,0,0)";
-        el.style.textShadow = p < 0.8 ? "4px 0 #dc143c, -4px 0 #00e5ff" : "0 0 5px rgba(180,30,30,0.45)";
+        el.style.textShadow = p < 0.8 ? "4px 0 #dc143c, -4px 0 #00e5ff" : "none";
         filter = inv > 0.05 ? "blur(" + (Math.abs(inv) * 6).toFixed(1) + "px)" : "none";
         opacity = p > 0.02 ? 1 : 0;
         break;
@@ -660,6 +667,8 @@
       u.style.webkitTextStroke = "";
       u.style.background = "";
       u.style.backgroundImage = "";
+      u.style.backgroundRepeat = "";
+      u.style.backgroundPosition = "";
       u.style.backgroundSize = "";
       u.style.padding = "";
       u.style.paddingBottom = "";
@@ -673,30 +682,29 @@
     }
   }
 
-  function startCardPreview(card, preset) {
-    if (activeLoops[preset.id]) return;
+  function ensureSharedLoop() {
+    if (sharedRafId || document.hidden) return;
+    if (Object.keys(activeLoops).length === 0) return;
+    sharedRafId = requestAnimationFrame(tickAllPreviews);
+  }
 
-    var units = Array.prototype.slice.call(card.querySelectorAll(".preview-unit"));
-    var total = units.length || 1;
-    var animDurMs = Math.max(550, preset.defaultDuration * 1000);
-    var holdMs = 700;
-    var cycleMs = animDurMs + holdMs;
-    var startTs = performance.now();
+  function tickAllPreviews(now) {
+    sharedRafId = 0;
+    if (document.hidden) return;
+    var ids = Object.keys(activeLoops);
+    if (ids.length === 0) return;
 
-    // Deterministic pseudo-random order for random-order presets
-    var order = [];
-    for (var i = 0; i < total; i++) order.push(i);
-    if (preset.ae && preset.ae.randomOrder) {
-      order.sort(function (a, b) {
-        return Math.sin(a * 12.9898 + 1.5) - Math.sin(b * 12.9898 + 1.5);
-      });
-    }
-
-    function tick(now) {
-      if (!activeLoops[preset.id]) return;
-      var elapsed = (now - startTs) % cycleMs;
-      var globalT = clamp01(elapsed / animDurMs);
-      var staggerFrac = clamp01((preset.defaultStagger || 40) / 100) * 0.65;
+    for (var k = 0; k < ids.length; k++) {
+      var entry = activeLoops[ids[k]];
+      if (!entry) continue;
+      var preset = entry.preset;
+      var units = entry.units;
+      var total = entry.total;
+      var elapsed = (now - entry.startTs) % entry.cycleMs;
+      var globalT = clamp01(elapsed / entry.animDurMs);
+      var staggerFrac = entry.staggerFrac;
+      var span = entry.span;
+      var order = entry.order;
 
       for (var i = 0; i < total; i++) {
         var idx = order[i];
@@ -707,32 +715,86 @@
         } else {
           delay = total > 1 ? (idx / (total - 1)) * staggerFrac : 0;
         }
-        var span = Math.max(0.15, 1 - staggerFrac);
         var localT = clamp01((globalT - delay) / span);
         var eased = evalEase(localT, preset.preview.ease);
         applyUnitPose(units[i], preset, eased, units[i].dataset.char || "", i, total, now);
       }
-
-      activeLoops[preset.id] = requestAnimationFrame(tick);
     }
 
-    activeLoops[preset.id] = requestAnimationFrame(tick);
+    if (Object.keys(activeLoops).length > 0 && !document.hidden) {
+      sharedRafId = requestAnimationFrame(tickAllPreviews);
+    }
+  }
+
+  function startCardPreview(card, preset) {
+    if (activeLoops[preset.id]) return;
+
+    var units = Array.prototype.slice.call(card.querySelectorAll(".preview-unit"));
+    var total = units.length || 1;
+    var animDurMs = Math.max(550, preset.defaultDuration * 1000);
+    var holdMs = 700;
+    var staggerFrac = clamp01((preset.defaultStagger || 40) / 100) * 0.65;
+
+    // Deterministic pseudo-random order for random-order presets
+    var order = [];
+    for (var i = 0; i < total; i++) order.push(i);
+    if (preset.ae && preset.ae.randomOrder) {
+      order.sort(function (a, b) {
+        return Math.sin(a * 12.9898 + 1.5) - Math.sin(b * 12.9898 + 1.5);
+      });
+    }
+
+    activeLoops[preset.id] = {
+      card: card,
+      preset: preset,
+      units: units,
+      total: total,
+      animDurMs: animDurMs,
+      cycleMs: animDurMs + holdMs,
+      staggerFrac: staggerFrac,
+      span: Math.max(0.15, 1 - staggerFrac),
+      order: order,
+      startTs: performance.now()
+    };
+
+    ensureSharedLoop();
   }
 
   function stopCardPreview(card, preset) {
     if (activeLoops[preset.id]) {
-      cancelAnimationFrame(activeLoops[preset.id]);
       delete activeLoops[preset.id];
+    }
+    if (Object.keys(activeLoops).length === 0 && sharedRafId) {
+      cancelAnimationFrame(sharedRafId);
+      sharedRafId = 0;
     }
     resetCardPreview(card, preset);
   }
 
   function stopAllPreviews() {
+    if (autoPlayObserver) {
+      autoPlayObserver.disconnect();
+      autoPlayObserver = null;
+    }
+    if (sharedRafId) {
+      cancelAnimationFrame(sharedRafId);
+      sharedRafId = 0;
+    }
     Object.keys(activeLoops).forEach(function (id) {
-      cancelAnimationFrame(activeLoops[id]);
       delete activeLoops[id];
     });
   }
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+      if (sharedRafId) {
+        cancelAnimationFrame(sharedRafId);
+        sharedRafId = 0;
+      }
+    } else {
+      ensureSharedLoop();
+    }
+  });
 
   // ==================== RENDER UI ====================
   function updateModeTabs() {
@@ -856,9 +918,30 @@
     }
     elEmpty.classList.add("hidden");
 
+    // In Auto-Play mode, only animate cards currently visible in the scroll viewport
+    var useObserver = state.autoPlayAll && !prefersReducedMotion && typeof window.IntersectionObserver === "function";
+    if (useObserver) {
+      autoPlayObserver = new window.IntersectionObserver(
+        function (entries) {
+          for (var eIdx = 0; eIdx < entries.length; eIdx++) {
+            var ent = entries[eIdx];
+            var pObj = ent.target._tcPreset;
+            if (!pObj) continue;
+            if (ent.isIntersecting) {
+              startCardPreview(ent.target, pObj);
+            } else {
+              stopCardPreview(ent.target, pObj);
+            }
+          }
+        },
+        { root: elGridContainer || null, rootMargin: "60px 0px" }
+      );
+    }
+
     list.forEach(function (preset) {
       var card = document.createElement("article");
       card.className = "preset-card";
+      card._tcPreset = preset;
 
       // Semantic Preview Wrapper (no nested buttons: stage button + sibling fav button)
       var previewWrap = document.createElement("div");
@@ -1003,7 +1086,11 @@
       elGrid.appendChild(card);
 
       if (state.autoPlayAll && !prefersReducedMotion) {
-        startCardPreview(card, preset);
+        if (autoPlayObserver) {
+          autoPlayObserver.observe(card);
+        } else {
+          startCardPreview(card, preset);
+        }
       }
     });
   }
@@ -1038,23 +1125,43 @@
     };
   }
 
-  function applyPreset(preset, direction) {
-    var payload = buildPayload(preset, direction);
-    var encoded = JSON.stringify(payload);
-    // Escape backslashes and single quotes for safe evalScript call
-    var safeStr = encoded.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-    setStatus("Applying " + preset.name + " (" + direction.toUpperCase() + ")...", "");
+  function escapeForEvalScript(str) {
+    return String(str)
+      .replace(/\\/g, "\\\\")
+      .replace(/'/g, "\\'")
+      .replace(/\r/g, "\\r")
+      .replace(/\n/g, "\\n")
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029");
+  }
 
-    csInterface.evalScript("TextComposer_applyPreset('" + safeStr + "')", function (rawResult) {
+  function runHostScript(script, statusMsg) {
+    if (isApplying) return;
+    isApplying = true;
+    clearTimeout(applyTimeoutId);
+    applyTimeoutId = setTimeout(function () {
+      isApplying = false;
+    }, 10000);
+    setStatus(statusMsg, "");
+
+    csInterface.evalScript(script, function (rawResult) {
+      clearTimeout(applyTimeoutId);
+      isApplying = false;
       handleHostResponse(rawResult);
     });
   }
 
+  function applyPreset(preset, direction) {
+    var payload = buildPayload(preset, direction);
+    var safeStr = escapeForEvalScript(JSON.stringify(payload));
+    runHostScript(
+      "TextComposer_applyPreset('" + safeStr + "')",
+      "Applying " + preset.name + " (" + direction.toUpperCase() + ")..."
+    );
+  }
+
   function clearSelectedLayers() {
-    setStatus("Clearing Text Composer animations...", "");
-    csInterface.evalScript("TextComposer_clearSelected()", function (rawResult) {
-      handleHostResponse(rawResult);
-    });
+    runHostScript("TextComposer_clearSelected()", "Clearing Text Composer animations...");
   }
 
   function handleHostResponse(rawResult) {
@@ -1119,6 +1226,7 @@
     elSearch.value = "";
     elClearSearch.classList.add("hidden");
     elBtnFavFilter.classList.remove("active");
+    elBtnFavFilter.setAttribute("aria-pressed", "false");
     renderCategories();
     renderGrid();
   });
@@ -1186,6 +1294,32 @@
     return 0;
   }
 
+  function fetchWithTimeout(url, options, timeoutMs) {
+    var ms = timeoutMs || 15000;
+    if (typeof window.AbortController === "function") {
+      var ctrl = new window.AbortController();
+      var timer = setTimeout(function () { ctrl.abort(); }, ms);
+      var opts = Object.assign({}, options || {}, { signal: ctrl.signal });
+      return fetch(url, opts).then(
+        function (r) { clearTimeout(timer); return r; },
+        function (e) { clearTimeout(timer); throw e; }
+      );
+    }
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (!done) {
+          done = true;
+          reject(new Error("Request timed out"));
+        }
+      }, ms);
+      fetch(url, options || {}).then(
+        function (r) { if (!done) { done = true; clearTimeout(timer); resolve(r); } },
+        function (e) { if (!done) { done = true; clearTimeout(timer); reject(e); } }
+      );
+    });
+  }
+
   function fetchLatestSha() {
     var token = loadToken();
     var branch = config.branch || "main";
@@ -1197,7 +1331,7 @@
     if (token) {
       headers["Authorization"] = "Bearer " + token;
     }
-    return fetch(url, { headers: headers, cache: "no-store" })
+    return fetchWithTimeout(url, { headers: headers, cache: "no-store" }, 12000)
       .then(function (resp) {
         if (!resp.ok) {
           if ((resp.status === 404 || resp.status === 401 || resp.status === 403) && !token) {
@@ -1225,17 +1359,39 @@
     var ref = refOverride || config.branch || "main";
     if (token) {
       var apiUrl = "https://api.github.com/repos/" + config.githubRepo + "/contents/" + relPath + "?ref=" + encodeURIComponent(ref);
-      return fetch(apiUrl, {
+      return fetchWithTimeout(apiUrl, {
         cache: "no-store",
         headers: {
           "Authorization": "Bearer " + token,
           "Accept": "application/vnd.github.raw+json",
           "X-GitHub-Api-Version": "2022-11-28"
         }
-      });
+      }, 15000);
     }
     var rawUrl = "https://raw.githubusercontent.com/" + config.githubRepo + "/" + encodeURIComponent(ref) + "/" + relPath;
-    return fetch(rawUrl, { cache: "no-store" });
+    return fetchWithTimeout(rawUrl, { cache: "no-store" }, 15000);
+  }
+
+  function validateDownloadedFile(relPath, content) {
+    var txt = String(content || "");
+    var trimmed = txt.trim();
+    if (trimmed.length < 10) {
+      throw new Error("Downloaded file is empty or truncated: " + relPath);
+    }
+    if (/\.json$/i.test(relPath)) {
+      var parsed = JSON.parse(txt);
+      if (relPath === "package.json" && (!parsed || typeof parsed.version !== "string")) {
+        throw new Error("Invalid package.json downloaded.");
+      }
+    } else if (/\.(js|jsx|css)$/i.test(relPath)) {
+      if (/^<!doctype\s+html|^<html/i.test(trimmed)) {
+        throw new Error("Unexpected HTML error page received for " + relPath);
+      }
+    } else if (/\.html$/i.test(relPath)) {
+      if (txt.toLowerCase().indexOf("</html>") === -1) {
+        throw new Error("Incomplete HTML file downloaded: " + relPath);
+      }
+    }
   }
 
   var latestRemoteRef = "";
@@ -1312,6 +1468,7 @@
   }
 
   function performUpdate(remoteVer, refOverride) {
+    if (isUpdating) return;
     var nodeReq = getNodeRequire();
     if (!nodeReq || !csInterface.isCEP()) {
       elBtnUpdate.classList.remove("spinning");
@@ -1328,33 +1485,67 @@
       return;
     }
 
+    var resolvedRoot = path.resolve(extRoot);
     var files = config.updateFiles || [];
     var targetRef = refOverride || latestRemoteRef || config.branch || "main";
+    isUpdating = true;
     setStatus("Downloading v" + remoteVer + " (" + files.length + " files)...", "");
 
     Promise.all(
       files.map(function (relPath) {
+        var resolvedTarget = path.resolve(resolvedRoot, relPath);
+        if (resolvedTarget.indexOf(resolvedRoot + path.sep) !== 0) {
+          return Promise.reject(new Error("Unsafe update path blocked: " + relPath));
+        }
         return fetchRepoFile(relPath, targetRef).then(function (r) {
           if (!r.ok) throw new Error("Failed " + relPath + " (HTTP " + r.status + ")");
           return r.text().then(function (txt) {
-            return { relPath: relPath, content: txt };
+            validateDownloadedFile(relPath, txt);
+            return { relPath: relPath, fullPath: resolvedTarget, content: txt };
           });
         });
       })
     )
       .then(function (downloaded) {
+        // Backup existing files in memory so we can roll back atomically if any write fails
+        var backups = [];
         downloaded.forEach(function (item) {
-          var fullPath = path.join(extRoot, item.relPath);
-          var dir = path.dirname(fullPath);
-          if (!fs.existsSync(dir)) {
-            fs.mkdirSync(dir, { recursive: true });
-          }
-          fs.writeFileSync(fullPath, item.content, "utf8");
+          var existed = fs.existsSync(item.fullPath);
+          backups.push({
+            fullPath: item.fullPath,
+            existed: existed,
+            content: existed ? fs.readFileSync(item.fullPath, "utf8") : null
+          });
         });
 
+        var writtenCount = 0;
+        try {
+          downloaded.forEach(function (item) {
+            var dir = path.dirname(item.fullPath);
+            if (!fs.existsSync(dir)) {
+              fs.mkdirSync(dir, { recursive: true });
+            }
+            fs.writeFileSync(item.fullPath, item.content, "utf8");
+            writtenCount++;
+          });
+        } catch (writeErr) {
+          // Rollback already-written files to preserve plugin integrity
+          for (var b = 0; b < writtenCount; b++) {
+            try {
+              if (backups[b].existed) {
+                fs.writeFileSync(backups[b].fullPath, backups[b].content, "utf8");
+              } else if (fs.existsSync(backups[b].fullPath)) {
+                fs.unlinkSync(backups[b].fullPath);
+              }
+            } catch (rbErr) {}
+          }
+          throw new Error("Write failed (rolled back safely): " + writeErr.message);
+        }
+
         // Hot-reload ExtendScript host file inside After Effects
-        var jsxPath = path.join(extRoot, "host", "index.jsx").replace(/\\/g, "/");
+        var jsxPath = path.join(resolvedRoot, "host", "index.jsx").replace(/\\/g, "/").replace(/"/g, '\\"');
         csInterface.evalScript('$.evalFile("' + jsxPath + '")', function () {
+          isUpdating = false;
           elBtnUpdate.classList.remove("spinning");
           setStatus("Updated to v" + remoteVer + "! Reloading panel...", "ok");
           setTimeout(function () {
@@ -1363,6 +1554,7 @@
         });
       })
       .catch(function (err) {
+        isUpdating = false;
         elBtnUpdate.classList.remove("spinning");
         setStatus("Update failed: " + err.message, "err");
       });

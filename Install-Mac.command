@@ -19,16 +19,18 @@ if [ -e "$DEST" ] || [ -L "$DEST" ]; then
   fi
 fi
 
-# 1. Enable Adobe CEP PlayerDebugMode for After Effects 2021 - 2026+ (CSXS 10-13)
-for VER in 10 11 12 13; do
+# 1. Enable Adobe CEP PlayerDebugMode for After Effects 2021 - 2027+ (CSXS 10-14)
+for VER in 10 11 12 13 14; do
   defaults write "com.adobe.CSXS.$VER" PlayerDebugMode 1
 done
+killall cfprefsd 2>/dev/null || true
 
 # 2. Copy extension files into ~/Library/Application Support/Adobe/CEP/extensions/
 mkdir -p "$DEST"
 cp -R "$SRC_DIR/CSXS" "$DEST/"
 cp -R "$SRC_DIR/client" "$DEST/"
 cp -R "$SRC_DIR/host" "$DEST/"
+cp "$SRC_DIR/package.json" "$DEST/"
 
 # 3. Show confirmation dialog
 osascript -e 'display dialog "Nyx Text Composer is installed!\n\nRestart After Effects, then open:\nWindow > Extensions > Nyx Text Composer" buttons {"OK"} default button "OK" with title "Nyx Text Composer Installer"' >/dev/null

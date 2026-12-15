@@ -13,6 +13,7 @@
 var TC_PREFIX_IN = "[TC IN]";
 var TC_PREFIX_OUT = "[TC OUT]";
 var TC_PREFIX_FX = "[TC FX]";
+var TC_PREFIX_FX_EFX = "[TC FX EFX]";
 var TC_PREFIX_NUM = "[TC NUM]";
 var TC_PREFIX_TERM = "[TC TERM]";
 var TC_PREFIX_EFX = "[TC EFX]";
@@ -26,7 +27,10 @@ function tc_escapeStr(s) {
         .replace(/\\/g, "\\\\")
         .replace(/"/g, '\\"')
         .replace(/\r/g, "\\r")
-        .replace(/\n/g, "\\n");
+        .replace(/\n/g, "\\n")
+        .replace(/\t/g, "\\t")
+        .replace(/\u2028/g, "\\u2028")
+        .replace(/\u2029/g, "\\u2029");
 }
 
 function tc_jsonResponse(ok, message) {
@@ -105,7 +109,10 @@ function tc_removeLinkedBg(comp, layer) {
     for (var i = comp.numLayers; i >= 1; i--) {
         var l = comp.layer(i);
         if (l && l.parent === layer && l.name.indexOf(TC_PREFIX_BG) === 0) {
-            l.remove();
+            try {
+                if (l.locked) l.locked = false;
+                l.remove();
+            } catch (e) {}
         }
     }
 }
@@ -121,17 +128,21 @@ function tc_clearCounter(layer) {
     tc_removeByPrefix(layer, TC_PREFIX_TERM);
 }
 
-function tc_hasAnyMaskPreset(layer) {
+function tc_hasAnimatorTag(layer, tag) {
     var textProp = layer.property("ADBE Text Properties");
     if (!textProp) return false;
     var animators = textProp.property("ADBE Text Animators");
     if (!animators) return false;
     for (var i = 1; i <= animators.numProperties; i++) {
-        if (animators.property(i).name.indexOf("[M]") !== -1) {
+        if (animators.property(i).name.indexOf(tag) !== -1) {
             return true;
         }
     }
     return false;
+}
+
+function tc_hasAnyMaskPreset(layer) {
+    return tc_hasAnimatorTag(layer, "[M]");
 }
 
 // ==================== EFFECT CONTROLS ====================
@@ -213,7 +224,7 @@ function tc_ensureMask(layer) {
 
     var maskPath = mask.property("ADBE Mask Shape");
     var maskExpr = [
-        "var midT = inPoint + Math.max(0.01, (outPoint - inPoint) * 0.5);",
+        "var midT = inPoint + (outPoint - inPoint) * 0.5;",
         "var r = sourceRectAtTime(midT, false);",
         "var padX = 20;",
         "var padY = 8;",
@@ -232,7 +243,8 @@ function tc_ensureBgShape(comp, layer, shapeType, bgColor, direction) {
     tc_removeLinkedBg(comp, layer);
 
     var shape = comp.layers.addShape();
-    shape.name = TC_PREFIX_BG + " " + shapeType.toUpperCase() + " - " + layer.name;
+    var shortName = String(layer.name || "Text").slice(0, 40);
+    shape.name = TC_PREFIX_BG + " " + shapeType.toUpperCase() + " - " + shortName;
     shape.inPoint = layer.inPoint;
     shape.outPoint = layer.outPoint;
     if (shapeType === "wipeBlock") {
@@ -280,24 +292,25 @@ function tc_ensureBgShape(comp, layer, shapeType, bgColor, direction) {
     var useIn = (direction === "in" || direction === "both");
     var useOut = (direction === "out" || direction === "both");
 
-    // Shared progress expression snippet (s in [0..1], synced to parent In / Out markers)
+    // Shared progress expression snippet (s in [0..1], synced to parent In / Out markers, safe if unparented)
     var progLines = [
+        "if (!thisLayer.hasParent) { value; } else {",
         "var p = thisLayer.parent;",
-        "var midT = p.inPoint + Math.max(0.01, (p.outPoint - p.inPoint) * 0.5);",
+        "var midT = p.inPoint + (p.outPoint - p.inPoint) * 0.5;",
         "var r = p.sourceRectAtTime(midT, false);",
-        'var padX = effect("' + TC_PREFIX_BG + ' Pad X")("Slider");',
-        'var padY = effect("' + TC_PREFIX_BG + ' Pad Y")("Slider");',
+        'var padX = 20; try { padX = effect("' + TC_PREFIX_BG + ' Pad X")(1); } catch(e) {}',
+        'var padY = 10; try { padY = effect("' + TC_PREFIX_BG + ' Pad Y")(1); } catch(e) {}',
         "var s = 1;"
     ];
     if (useIn) {
-        progLines.push('var dIn = 0.6; try { dIn = Math.max(0.05, p.effect("' + TC_PREFIX_IN + ' Duration (s)")("Slider")); } catch(e) {}');
+        progLines.push('var dIn = 0.6; try { dIn = Math.max(0.05, p.effect("' + TC_PREFIX_IN + ' Duration (s)")(1)); } catch(e) {}');
         progLines.push('try { dIn = Math.max(0.05, p.marker.key("In").time - p.inPoint); } catch(e) {}');
         progLines.push("var tIn = clamp((time - p.inPoint) / (dIn * 0.8), 0, 1);");
         progLines.push("var eIn = (tIn >= 1) ? 1 : (tIn <= 0 ? 0 : 1 - Math.pow(2, -10 * tIn));");
         progLines.push("s *= eIn;");
     }
     if (useOut) {
-        progLines.push('var dOut = 0.6; try { dOut = Math.max(0.05, p.effect("' + TC_PREFIX_OUT + ' Duration (s)")("Slider")); } catch(e) {}');
+        progLines.push('var dOut = 0.6; try { dOut = Math.max(0.05, p.effect("' + TC_PREFIX_OUT + ' Duration (s)")(1)); } catch(e) {}');
         progLines.push('try { dOut = Math.max(0.05, p.outPoint - p.marker.key("Out").time); } catch(e) {}');
         progLines.push("var tOut = clamp((time - (p.outPoint - dOut)) / (dOut * 0.8), 0, 1);");
         progLines.push("var eOut = 1 - ((tOut >= 1) ? 1 : (tOut <= 0 ? 0 : 1 - Math.pow(2, -10 * tOut)));");
@@ -313,10 +326,11 @@ function tc_ensureBgShape(comp, layer, shapeType, bgColor, direction) {
         var leftPath = grpContents.property("Left Bracket").property("ADBE Vector Shape");
         var rightPath = grpContents.property("Right Bracket").property("ADBE Vector Shape");
         var bStroke = grpContents.property("ADBE Vector Graphic - Stroke");
-        bStroke.property("ADBE Vector Stroke Color").expression = 'effect("' + TC_PREFIX_BG + ' Color")("Color")';
+        bStroke.property("ADBE Vector Stroke Color").expression = 'try { effect("' + TC_PREFIX_BG + ' Color")(1); } catch(e) { value; }';
         bStroke.property("ADBE Vector Stroke Width").setValue(4);
         bStroke.property("ADBE Vector Stroke Opacity").expression = progLines.concat([
-            "clamp(s * 3.5, 0, 1) * 100;"
+            "clamp(s * 3.5, 0, 1) * 100;",
+            "}"
         ]).join("\n");
 
         var brCommon = progLines.concat([
@@ -331,11 +345,13 @@ function tc_ensureBgShape(comp, layer, shapeType, bgColor, direction) {
         ]);
 
         leftPath.expression = brCommon.concat([
-            "createPath([[curL + arm, yT], [curL, yT], [curL, yB], [curL + arm, yB]], [], [], false);"
+            "createPath([[curL + arm, yT], [curL, yT], [curL, yB], [curL + arm, yB]], [], [], false);",
+            "}"
         ]).join("\n");
 
         rightPath.expression = brCommon.concat([
-            "createPath([[curR - arm, yT], [curR, yT], [curR, yB], [curR - arm, yB]], [], [], false);"
+            "createPath([[curR - arm, yT], [curR, yT], [curR, yB], [curR - arm, yB]], [], [], false);",
+            "}"
         ]).join("\n");
 
         var bTr = grp.property("ADBE Vector Transform Group");
@@ -356,8 +372,8 @@ function tc_ensureBgShape(comp, layer, shapeType, bgColor, direction) {
     // Re-fetch references cleanly after all addProperty calls
     var rect = grpContents.property("ADBE Vector Shape - Rect");
     var fill = grpContents.property("ADBE Vector Graphic - Fill");
-    fill.property("ADBE Vector Fill Color").expression = 'effect("' + TC_PREFIX_BG + ' Color")("Color")';
-    rect.property("ADBE Vector Rect Roundness").expression = 'Math.max(0, effect("' + TC_PREFIX_BG + ' Roundness")("Slider"));';
+    fill.property("ADBE Vector Fill Color").expression = 'try { effect("' + TC_PREFIX_BG + ' Color")(1); } catch(e) { value; }';
+    rect.property("ADBE Vector Rect Roundness").expression = 'try { Math.max(0, effect("' + TC_PREFIX_BG + ' Roundness")(1)); } catch(e) { value; }';
 
     var rectSize = rect.property("ADBE Vector Rect Size");
     var rectPos = rect.property("ADBE Vector Rect Position");
@@ -373,18 +389,21 @@ function tc_ensureBgShape(comp, layer, shapeType, bgColor, direction) {
 
         rectSize.expression = progLines.concat([
             "var w = " + fullW + " * s;",
-            "[Math.max(0, w), " + hExpr + "];"
+            "[Math.max(0, w), " + hExpr + "];",
+            "}"
         ]).join("\n");
 
         if (shapeType === "horizon") {
             // Draws symmetrically outward from horizontal center
             rectPos.expression = progLines.concat([
-                "[r.left + r.width * 0.5, " + yExpr + "];"
+                "[r.left + r.width * 0.5, " + yExpr + "];",
+                "}"
             ]).join("\n");
         } else {
             rectPos.expression = progLines.concat([
                 "var w = " + fullW + " * s;",
-                "[r.left - padX + w * 0.5, " + yExpr + "];"
+                "[r.left - padX + w * 0.5, " + yExpr + "];",
+                "}"
             ]).join("\n");
         }
 
@@ -393,23 +412,24 @@ function tc_ensureBgShape(comp, layer, shapeType, bgColor, direction) {
     } else if (shapeType === "wipeBlock") {
         // Swiss Block Wipe: expands L->R on first half, retracts L->R on second half (supports IN, OUT, BOTH)
         var wbHead = [
+            "if (!thisLayer.hasParent) { value; } else {",
             "var p = thisLayer.parent;",
-            "var midT = p.inPoint + Math.max(0.01, (p.outPoint - p.inPoint) * 0.5);",
+            "var midT = p.inPoint + (p.outPoint - p.inPoint) * 0.5;",
             "var r = p.sourceRectAtTime(midT, false);",
-            'var padX = effect("' + TC_PREFIX_BG + ' Pad X")("Slider");',
-            'var padY = effect("' + TC_PREFIX_BG + ' Pad Y")("Slider");',
+            'var padX = 26; try { padX = effect("' + TC_PREFIX_BG + ' Pad X")(1); } catch(e) {}',
+            'var padY = 14; try { padY = effect("' + TC_PREFIX_BG + ' Pad Y")(1); } catch(e) {}',
             "var fullW = r.width + padX * 2;",
             "var leftX = r.left - padX;",
             "var t = 0;"
         ];
         if (useIn) {
-            wbHead.push('var dIn = 0.8; try { dIn = Math.max(0.1, p.effect("' + TC_PREFIX_IN + ' Duration (s)")("Slider")); } catch(e) {}');
+            wbHead.push('var dIn = 0.8; try { dIn = Math.max(0.1, p.effect("' + TC_PREFIX_IN + ' Duration (s)")(1)); } catch(e) {}');
             wbHead.push('try { dIn = Math.max(0.1, p.marker.key("In").time - p.inPoint); } catch(e) {}');
             wbHead.push("var tIn = clamp((time - p.inPoint) / dIn, 0, 1);");
             wbHead.push("if (tIn > 0 && tIn < 1) t = tIn;");
         }
         if (useOut) {
-            wbHead.push('var dOut = 0.8; try { dOut = Math.max(0.1, p.effect("' + TC_PREFIX_OUT + ' Duration (s)")("Slider")); } catch(e) {}');
+            wbHead.push('var dOut = 0.8; try { dOut = Math.max(0.1, p.effect("' + TC_PREFIX_OUT + ' Duration (s)")(1)); } catch(e) {}');
             wbHead.push('try { dOut = Math.max(0.1, p.outPoint - p.marker.key("Out").time); } catch(e) {}');
             wbHead.push("var tOut = clamp((time - (p.outPoint - dOut)) / dOut, 0, 1);");
             wbHead.push("if (tOut > 0 && tOut < 1) t = tOut;");
@@ -419,29 +439,34 @@ function tc_ensureBgShape(comp, layer, shapeType, bgColor, direction) {
         wbHead.push("var x0 = leftX + fullW * easeB;");
         wbHead.push("var x1 = leftX + fullW * easeA;");
         wbHead.push("var w = (t <= 0 || t >= 1) ? 0 : Math.max(0, x1 - x0);");
-        rectSize.expression = wbHead.concat(["[w, r.height + padY * 2];"]).join("\n");
-        rectPos.expression = wbHead.concat(["[x0 + w * 0.5, r.top + r.height * 0.5];"]).join("\n");
+        rectSize.expression = wbHead.concat(["[w, r.height + padY * 2];", "}"]).join("\n");
+        rectPos.expression = wbHead.concat(["[x0 + w * 0.5, r.top + r.height * 0.5];", "}"]).join("\n");
         grpPos.setValue([0, 0]);
         grpScale.setValue([100, 100]);
     } else {
-        // Auto-Boxed Title & HUD Corner Brackets: centered scale-in
+        // Auto-Boxed Title fallback: centered scale-in
         rectSize.expression = [
+            "if (!thisLayer.hasParent) { value; } else {",
             "var p = thisLayer.parent;",
-            "var midT = p.inPoint + Math.max(0.01, (p.outPoint - p.inPoint) * 0.5);",
+            "var midT = p.inPoint + (p.outPoint - p.inPoint) * 0.5;",
             "var r = p.sourceRectAtTime(midT, false);",
-            'var padX = effect("' + TC_PREFIX_BG + ' Pad X")("Slider");',
-            'var padY = effect("' + TC_PREFIX_BG + ' Pad Y")("Slider");',
-            "[r.width + padX * 2, r.height + padY * 2];"
+            'var padX = 26; try { padX = effect("' + TC_PREFIX_BG + ' Pad X")(1); } catch(e) {}',
+            'var padY = 14; try { padY = effect("' + TC_PREFIX_BG + ' Pad Y")(1); } catch(e) {}',
+            "[r.width + padX * 2, r.height + padY * 2];",
+            "}"
         ].join("\n");
         rectPos.setValue([0, 0]);
         grpPos.expression = [
+            "if (!thisLayer.hasParent) { value; } else {",
             "var p = thisLayer.parent;",
-            "var midT = p.inPoint + Math.max(0.01, (p.outPoint - p.inPoint) * 0.5);",
+            "var midT = p.inPoint + (p.outPoint - p.inPoint) * 0.5;",
             "var r = p.sourceRectAtTime(midT, false);",
-            "[r.left + r.width * 0.5, r.top + r.height * 0.5];"
+            "[r.left + r.width * 0.5, r.top + r.height * 0.5];",
+            "}"
         ].join("\n");
         grpScale.expression = progLines.concat([
-            "[s * 100, (0.65 + 0.35 * s) * 100];"
+            "[s * 100, (0.65 + 0.35 * s) * 100];",
+            "}"
         ]).join("\n");
     }
 
@@ -453,42 +478,43 @@ function tc_ensureBgShape(comp, layer, shapeType, bgColor, direction) {
 }
 
 // ==================== NATIVE LAYER EFFECTS (INK, HOLOGRAM, CRT, SHADOW) ====================
-function tc_applyLayerEffect(layer, fxType, direction) {
-    tc_removeByPrefix(layer, TC_PREFIX_EFX);
+function tc_applyLayerEffect(layer, fxType, direction, prefixOverride) {
+    var efxPrefix = prefixOverride || TC_PREFIX_EFX;
+    tc_removeByPrefix(layer, efxPrefix);
     var effects = layer.property("ADBE Effect Parade");
     if (!effects) return;
 
     try {
         if (fxType === "inkStamp" && effects.canAddProperty("ADBE Roughen Edges")) {
             var re = effects.addProperty("ADBE Roughen Edges");
-            re.name = TC_PREFIX_EFX + " Ink Edges";
+            re.name = efxPrefix + " Ink Edges";
             try { re.property("ADBE Roughen Edges-0002").setValue(2.5); } catch (e) {} // Border
             try { re.property("ADBE Roughen Edges-0003").setValue(1.5); } catch (e) {} // Edge Sharpness
             try { re.property("ADBE Roughen Edges-0005").setValue(40); } catch (e) {}  // Scale
         } else if (fxType === "hologram") {
             if (effects.canAddProperty("ADBE Venetian Blinds")) {
                 var vb = effects.addProperty("ADBE Venetian Blinds");
-                vb.name = TC_PREFIX_EFX + " Scanlines";
+                vb.name = efxPrefix + " Scanlines";
                 try { vb.property("ADBE Venetian Blinds-0001").setValue(22); } catch (e) {} // Transition
                 try { vb.property("ADBE Venetian Blinds-0002").setValue(90); } catch (e) {} // Direction
                 try { vb.property("ADBE Venetian Blinds-0003").setValue(6); } catch (e) {}  // Width
             }
             if (effects.canAddProperty("ADBE Glo2")) {
                 var hg = effects.addProperty("ADBE Glo2");
-                hg.name = TC_PREFIX_EFX + " Holo Glow";
+                hg.name = efxPrefix + " Holo Glow";
                 try { hg.property("ADBE Glo2-0002").setValue(55); } catch (e) {}  // Threshold
                 try { hg.property("ADBE Glo2-0003").setValue(28); } catch (e) {}  // Radius
                 try { hg.property("ADBE Glo2-0004").setValue(1.2); } catch (e) {} // Intensity
             }
         } else if (fxType === "crtGlow" && effects.canAddProperty("ADBE Glo2")) {
             var cg = effects.addProperty("ADBE Glo2");
-            cg.name = TC_PREFIX_EFX + " CRT Glow";
+            cg.name = efxPrefix + " CRT Glow";
             try { cg.property("ADBE Glo2-0002").setValue(50); } catch (e) {}
             try { cg.property("ADBE Glo2-0003").setValue(36); } catch (e) {}
             try { cg.property("ADBE Glo2-0004").setValue(1.3); } catch (e) {}
         } else if (fxType === "hardShadow" && effects.canAddProperty("ADBE Drop Shadow")) {
             var ds = effects.addProperty("ADBE Drop Shadow");
-            ds.name = TC_PREFIX_EFX + " Hard Shadow";
+            ds.name = efxPrefix + " Hard Shadow";
             try { (ds.property("Shadow Color") || ds.property(1)).setValue([1.0, 0.16, 0.43, 1]); } catch (e) {} // Hot pink #FF2A6D
             try { (ds.property("Opacity") || ds.property(2)).setValue(255); } catch (e) {}
             try { (ds.property("Direction") || ds.property(3)).setValue(135); } catch (e) {}
@@ -498,7 +524,7 @@ function tc_applyLayerEffect(layer, fxType, direction) {
             // 1. Horizontal analog tape tracking distortion (Wave Warp)
             if (effects.canAddProperty("ADBE Wave Warp")) {
                 var ww = effects.addProperty("ADBE Wave Warp");
-                ww.name = TC_PREFIX_EFX + " VHS Warp";
+                ww.name = efxPrefix + " VHS Warp";
                 var wwType = ww.property("Wave Type") || ww.property(1);
                 var wwHeight = ww.property("Wave Height") || ww.property(2);
                 var wwWidth = ww.property("Wave Width") || ww.property(3);
@@ -513,7 +539,7 @@ function tc_applyLayerEffect(layer, fxType, direction) {
             // 2. Subtle CRT/VHS horizontal scanlines
             if (effects.canAddProperty("ADBE Venetian Blinds")) {
                 var vhsScan = effects.addProperty("ADBE Venetian Blinds");
-                vhsScan.name = TC_PREFIX_EFX + " VHS Scanlines";
+                vhsScan.name = efxPrefix + " VHS Scanlines";
                 try { vhsScan.property("ADBE Venetian Blinds-0001").setValue(16); } catch (e) {}
                 try { vhsScan.property("ADBE Venetian Blinds-0002").setValue(90); } catch (e) {}
                 try { vhsScan.property("ADBE Venetian Blinds-0003").setValue(4); } catch (e) {}
@@ -522,7 +548,7 @@ function tc_applyLayerEffect(layer, fxType, direction) {
             if (effects.canAddProperty("ADBE Drop Shadow")) {
                 var bleedDist = fxType === "vhsTracking" ? 6 : 5;
                 var vhsRed = effects.addProperty("ADBE Drop Shadow");
-                vhsRed.name = TC_PREFIX_EFX + " VHS Red Bleed";
+                vhsRed.name = efxPrefix + " VHS Red Bleed";
                 try { (vhsRed.property("Shadow Color") || vhsRed.property(1)).setValue([1.0, 0.14, 0.34, 1]); } catch (e) {}
                 try { (vhsRed.property("Opacity") || vhsRed.property(2)).setValue(185); } catch (e) {}
                 try { (vhsRed.property("Direction") || vhsRed.property(3)).setValue(270); } catch (e) {}
@@ -530,7 +556,7 @@ function tc_applyLayerEffect(layer, fxType, direction) {
                 try { (vhsRed.property("Softness") || vhsRed.property(5)).setValue(4); } catch (e) {}
 
                 var vhsCyan = effects.addProperty("ADBE Drop Shadow");
-                vhsCyan.name = TC_PREFIX_EFX + " VHS Cyan Bleed";
+                vhsCyan.name = efxPrefix + " VHS Cyan Bleed";
                 try { (vhsCyan.property("Shadow Color") || vhsCyan.property(1)).setValue([0.04, 0.88, 1.0, 1]); } catch (e) {}
                 try { (vhsCyan.property("Opacity") || vhsCyan.property(2)).setValue(185); } catch (e) {}
                 try { (vhsCyan.property("Direction") || vhsCyan.property(3)).setValue(90); } catch (e) {}
@@ -543,27 +569,27 @@ function tc_applyLayerEffect(layer, fxType, direction) {
             var useOut = (direction === "out" || direction === "both");
             var pLines = ["var p = 0;"];
             if (useIn) {
-                pLines.push('var dIn = 0.42; try { dIn = Math.max(0.05, effect("' + TC_PREFIX_IN + ' Duration (s)")("Slider")); } catch(e) {}');
+                pLines.push('var dIn = 0.42; try { dIn = Math.max(0.05, effect("' + TC_PREFIX_IN + ' Duration (s)")(1)); } catch(e) {}');
                 pLines.push('try { dIn = Math.max(0.05, marker.key("In").time - inPoint); } catch(e) {}');
                 pLines.push("var tIn = clamp((time - inPoint) / dIn, 0, 1);");
                 pLines.push("if (tIn > 0 && tIn < 0.92) p = Math.max(p, Math.exp(-5.5 * tIn));");
             }
             if (useOut) {
-                pLines.push('var dOut = 0.42; try { dOut = Math.max(0.05, effect("' + TC_PREFIX_OUT + ' Duration (s)")("Slider")); } catch(e) {}');
+                pLines.push('var dOut = 0.42; try { dOut = Math.max(0.05, effect("' + TC_PREFIX_OUT + ' Duration (s)")(1)); } catch(e) {}');
                 pLines.push('try { dOut = Math.max(0.05, outPoint - marker.key("Out").time); } catch(e) {}');
                 pLines.push("var tOut = clamp((time - (outPoint - dOut)) / dOut, 0, 1);");
                 pLines.push("if (tOut > 0.08 && tOut < 1) p = Math.max(p, Math.exp(-5.5 * (1 - tOut)));");
             }
             if (effects.canAddProperty("ADBE Roughen Edges")) {
                 var jr = effects.addProperty("ADBE Roughen Edges");
-                jr.name = TC_PREFIX_EFX + " Jumpscare Tear";
+                jr.name = efxPrefix + " Jumpscare Tear";
                 try { (jr.property("Border") || jr.property("ADBE Roughen Edges-0002")).expression = pLines.concat(["p * 7;"]).join("\n"); } catch (e) {}
                 try { (jr.property("Scale") || jr.property("ADBE Roughen Edges-0005")).setValue(24); } catch (e) {}
                 try { (jr.property("Evolution") || jr.property("ADBE Roughen Edges-0009")).expression = "posterizeTime(14);\ntime * 220;"; } catch (e) {}
             }
             if (effects.canAddProperty("ADBE Drop Shadow")) {
                 var ja = effects.addProperty("ADBE Drop Shadow");
-                ja.name = TC_PREFIX_EFX + " Jumpscare Flash";
+                ja.name = efxPrefix + " Jumpscare Flash";
                 try { (ja.property("Shadow Color") || ja.property(1)).setValue([0.85, 0.06, 0.12, 1]); } catch (e) {}
                 try { (ja.property("Opacity") || ja.property(2)).expression = pLines.concat(["p * 220;"]).join("\n"); } catch (e) {}
                 try { (ja.property("Distance") || ja.property(4)).setValue(0); } catch (e) {}
@@ -572,7 +598,7 @@ function tc_applyLayerEffect(layer, fxType, direction) {
         } else if (fxType === "rottingInk") {
             if (effects.canAddProperty("ADBE Roughen Edges")) {
                 var rot = effects.addProperty("ADBE Roughen Edges");
-                rot.name = TC_PREFIX_EFX + " Rotting Edges";
+                rot.name = efxPrefix + " Rotting Edges";
                 try { (rot.property("Border") || rot.property("ADBE Roughen Edges-0002")).setValue(4.5); } catch (e) {}
                 try { (rot.property("Edge Sharpness") || rot.property("ADBE Roughen Edges-0003")).setValue(1.2); } catch (e) {}
                 try { (rot.property("Fractal Influence") || rot.property("ADBE Roughen Edges-0004")).setValue(1.8); } catch (e) {}
@@ -581,7 +607,7 @@ function tc_applyLayerEffect(layer, fxType, direction) {
             }
             if (effects.canAddProperty("ADBE Drop Shadow")) {
                 var rotAura = effects.addProperty("ADBE Drop Shadow");
-                rotAura.name = TC_PREFIX_EFX + " Blood Aura";
+                rotAura.name = efxPrefix + " Blood Aura";
                 try { (rotAura.property("Shadow Color") || rotAura.property(1)).setValue([0.72, 0.08, 0.08, 1]); } catch (e) {}
                 try { (rotAura.property("Opacity") || rotAura.property(2)).setValue(160); } catch (e) {}
                 try { (rotAura.property("Distance") || rotAura.property(4)).setValue(0); } catch (e) {}
@@ -590,7 +616,7 @@ function tc_applyLayerEffect(layer, fxType, direction) {
         } else if (fxType === "analogHorror" || fxType === "boilingDecay") {
             if (effects.canAddProperty("ADBE Turbulent Displace")) {
                 var td = effects.addProperty("ADBE Turbulent Displace");
-                td.name = TC_PREFIX_EFX + " Analog Displace";
+                td.name = efxPrefix + " Analog Displace";
                 try { (td.property("Amount") || td.property(2)).setValue(fxType === "boilingDecay" ? 14 : 11); } catch (e) {}
                 try { (td.property("Size") || td.property(3)).setValue(fxType === "boilingDecay" ? 16 : 18); } catch (e) {}
                 try { (td.property("Evolution") || td.property(6)).expression = "posterizeTime(8);\ntime * 150;"; } catch (e) {}
@@ -598,14 +624,14 @@ function tc_applyLayerEffect(layer, fxType, direction) {
             if (fxType === "analogHorror") {
                 if (effects.canAddProperty("ADBE Venetian Blinds")) {
                     var aScan = effects.addProperty("ADBE Venetian Blinds");
-                    aScan.name = TC_PREFIX_EFX + " CCTV Scanlines";
+                    aScan.name = efxPrefix + " CCTV Scanlines";
                     try { aScan.property("ADBE Venetian Blinds-0001").setValue(20); } catch (e) {}
                     try { aScan.property("ADBE Venetian Blinds-0002").setValue(90); } catch (e) {}
                     try { aScan.property("ADBE Venetian Blinds-0003").setValue(4); } catch (e) {}
                 }
                 if (effects.canAddProperty("ADBE Drop Shadow")) {
                     var aRed = effects.addProperty("ADBE Drop Shadow");
-                    aRed.name = TC_PREFIX_EFX + " Analog Red";
+                    aRed.name = efxPrefix + " Analog Red";
                     try { (aRed.property("Shadow Color") || aRed.property(1)).setValue([1.0, 0.16, 0.28, 1]); } catch (e) {}
                     try { (aRed.property("Opacity") || aRed.property(2)).setValue(150); } catch (e) {}
                     try { (aRed.property("Direction") || aRed.property(3)).setValue(270); } catch (e) {}
@@ -613,7 +639,7 @@ function tc_applyLayerEffect(layer, fxType, direction) {
                     try { (aRed.property("Softness") || aRed.property(5)).setValue(2); } catch (e) {}
 
                     var aCyan = effects.addProperty("ADBE Drop Shadow");
-                    aCyan.name = TC_PREFIX_EFX + " Analog Cyan";
+                    aCyan.name = efxPrefix + " Analog Cyan";
                     try { (aCyan.property("Shadow Color") || aCyan.property(1)).setValue([0.2, 0.86, 1.0, 1]); } catch (e) {}
                     try { (aCyan.property("Opacity") || aCyan.property(2)).setValue(150); } catch (e) {}
                     try { (aCyan.property("Direction") || aCyan.property(3)).setValue(90); } catch (e) {}
@@ -623,7 +649,7 @@ function tc_applyLayerEffect(layer, fxType, direction) {
             }
             if (fxType === "boilingDecay" && effects.canAddProperty("ADBE Roughen Edges")) {
                 var bd = effects.addProperty("ADBE Roughen Edges");
-                bd.name = TC_PREFIX_EFX + " Decay Edges";
+                bd.name = efxPrefix + " Decay Edges";
                 try { (bd.property("Border") || bd.property("ADBE Roughen Edges-0002")).setValue(3.5); } catch (e) {}
                 try { (bd.property("Scale") || bd.property("ADBE Roughen Edges-0005")).setValue(28); } catch (e) {}
                 try { (bd.property("Evolution") || bd.property("ADBE Roughen Edges-0009")).expression = "posterizeTime(8);\ntime * 140;"; } catch (e) {}
@@ -644,13 +670,13 @@ function tc_applyRgbHit(layer, direction) {
     // Sharp optical impact shudder: spikes on frame 1, oscillates & decays cleanly to 0
     var distLines = ["var amt = 0;"];
     if (useIn) {
-        distLines.push('var dIn = 0.48; try { dIn = Math.max(0.05, effect("' + TC_PREFIX_IN + ' Duration (s)")("Slider")); } catch(e) {}');
+        distLines.push('var dIn = 0.48; try { dIn = Math.max(0.05, effect("' + TC_PREFIX_IN + ' Duration (s)")(1)); } catch(e) {}');
         distLines.push('try { dIn = Math.max(0.05, marker.key("In").time - inPoint); } catch(e) {}');
         distLines.push("var tIn = clamp((time - inPoint) / dIn, 0, 1);");
         distLines.push("if (tIn > 0 && tIn < 0.92) amt = Math.max(amt, Math.abs(Math.cos(tIn * 36) * Math.exp(-6.5 * tIn)) * 18);");
     }
     if (useOut) {
-        distLines.push('var dOut = 0.48; try { dOut = Math.max(0.05, effect("' + TC_PREFIX_OUT + ' Duration (s)")("Slider")); } catch(e) {}');
+        distLines.push('var dOut = 0.48; try { dOut = Math.max(0.05, effect("' + TC_PREFIX_OUT + ' Duration (s)")(1)); } catch(e) {}');
         distLines.push('try { dOut = Math.max(0.05, outPoint - marker.key("Out").time); } catch(e) {}');
         distLines.push("var tOut = clamp((time - (outPoint - dOut)) / dOut, 0, 1);");
         distLines.push("if (tOut > 0.08 && tOut < 1) amt = Math.max(amt, Math.abs(Math.cos((1 - tOut) * 36) * Math.exp(-6.5 * (1 - tOut))) * 18);");
@@ -683,25 +709,27 @@ function tc_enablePerChar3D(comp, layer) {
         layer.threeDLayer = true;
         var textProps = layer.property("ADBE Text Properties");
         var animators = textProps.property("ADBE Text Animators");
-        var cmdId = app.findMenuCommandId("Enable Per-character 3D");
+        // Check first before touching layer selection or executing a menu command
+        var testAnim = animators.addProperty("ADBE Text Animator");
+        var can3D = testAnim.property("ADBE Text Animator Properties").canAddProperty("ADBE Text Rotation X");
+        testAnim.remove();
+        if (can3D) return;
+
+        // 3764 is Adobe AE's internal menu command ID for "Enable Per-character 3D" (fallback for non-English AE)
+        var cmdId = app.findMenuCommandId("Enable Per-character 3D") || 3764;
         if (cmdId && cmdId !== 0) {
             var prevSel = [];
             for (var i = 0; i < comp.selectedLayers.length; i++) {
                 prevSel.push(comp.selectedLayers[i]);
             }
             for (var j = 0; j < prevSel.length; j++) {
-                prevSel[j].selected = false;
+                try { prevSel[j].selected = false; } catch (e) {}
             }
             layer.selected = true;
-            var testAnim = animators.addProperty("ADBE Text Animator");
-            var can3D = testAnim.property("ADBE Text Animator Properties").canAddProperty("ADBE Text Rotation X");
-            testAnim.remove();
-            if (!can3D) {
-                app.executeCommand(cmdId);
-            }
-            layer.selected = false;
+            try { app.executeCommand(cmdId); } catch (e) {}
+            try { layer.selected = false; } catch (e) {}
             for (var k = 0; k < prevSel.length; k++) {
-                prevSel[k].selected = true;
+                try { prevSel[k].selected = true; } catch (e) {}
             }
         }
     } catch (e) {}
@@ -710,15 +738,15 @@ function tc_enablePerChar3D(comp, layer) {
 // ==================== EXPRESSION GENERATOR ====================
 function tc_buildSelectorExpression(prefix, isOut, easeType, randomOrder, centerOut, isKaraoke, alternating) {
     var lines = [];
-    lines.push('var dur = Math.max(0.05, effect("' + prefix + ' Duration (s)")("Slider"));');
+    lines.push('var dur = 0.8; try { dur = Math.max(0.05, effect("' + prefix + ' Duration (s)")(1)); } catch (e) {}');
     if (isOut) {
         lines.push('try { dur = Math.max(0.05, outPoint - marker.key("Out").time); } catch (e) {}');
     } else {
         lines.push('try { dur = Math.max(0.05, marker.key("In").time - inPoint); } catch (e) {}');
     }
-    lines.push('var stag = clamp(effect("' + prefix + ' Stagger (%)")("Slider"), 0, 100) / 100;');
-    lines.push('var ovr = Math.max(0, effect("' + prefix + ' Overshoot")("Slider")) / 100;');
-    lines.push('var rev = effect("' + prefix + ' Reverse Order")("Checkbox") == 1;');
+    lines.push('var stag = 0.4; try { stag = clamp(effect("' + prefix + ' Stagger (%)")(1), 0, 100) / 100; } catch (e) {}');
+    lines.push('var ovr = 0; try { ovr = Math.max(0, effect("' + prefix + ' Overshoot")(1)) / 100; } catch (e) {}');
+    lines.push('var rev = false; try { rev = effect("' + prefix + ' Reverse Order")(1) == 1; } catch (e) {}');
     lines.push("var total = Math.max(1, textTotal);");
     lines.push("var idx = textIndex - 1;");
 
@@ -812,13 +840,14 @@ function tc_buildSelectorExpression(prefix, isOut, easeType, randomOrder, center
     return lines.join("\n");
 }
 
-function tc_populateAnimatorProps(animProps, props, prefix, isMasked) {
+function tc_populateAnimatorProps(animProps, props, prefix, isMasked, hasAccentColor) {
     if (props.position3D) {
         var p3 = animProps.addProperty("ADBE Text Position 3D");
         p3.setValue(props.position3D);
     } else if (props.position) {
         var p2 = animProps.addProperty("ADBE Text Position 3D");
-        p2.setValue([props.position[0], props.position[1]]);
+        var is3DPos = p2.value && p2.value.length === 3;
+        p2.setValue(is3DPos ? [props.position[0], props.position[1], 0] : [props.position[0], props.position[1]]);
         if (isMasked) {
             // Dynamic offset from sourceRectAtTime so text is 100% hidden outside [TC Mask] at frame 0 for ANY font size
             var dx = props.position[0];
@@ -826,16 +855,17 @@ function tc_populateAnimatorProps(animProps, props, prefix, isMasked) {
             var xExpr = dx === 0 ? "0" : ((dx > 0 ? 1 : -1) + " * (r.width + 64)");
             var yExpr = dy === 0 ? "0" : ((dy > 0 ? 1 : -1) + " * (r.height + 40)");
             p2.expression = [
-                "var midT = inPoint + Math.max(0.01, (outPoint - inPoint) * 0.5);",
+                "var midT = inPoint + (outPoint - inPoint) * 0.5;",
                 "var r = sourceRectAtTime(midT, false);",
-                "[" + xExpr + ", " + yExpr + "];"
+                "value.length === 3 ? [" + xExpr + ", " + yExpr + ", 0] : [" + xExpr + ", " + yExpr + "];"
             ].join("\n");
         }
     }
 
     if (props.scale) {
         var sc = animProps.addProperty("ADBE Text Scale 3D");
-        sc.setValue([props.scale[0], props.scale[1]]);
+        var is3DScale = sc.value && sc.value.length === 3;
+        sc.setValue(is3DScale ? [props.scale[0], props.scale[1], 100] : [props.scale[0], props.scale[1]]);
     }
 
     if (typeof props.opacity === "number") {
@@ -881,8 +911,8 @@ function tc_populateAnimatorProps(animProps, props, prefix, isMasked) {
     if (props.fillColor) {
         var fc = animProps.addProperty("ADBE Text Fill Color");
         fc.setValue(props.fillColor);
-        if (prefix) {
-            fc.expression = 'effect("' + prefix + ' Accent Color")("Color")';
+        if (prefix && hasAccentColor) {
+            fc.expression = 'try { effect("' + prefix + ' Accent Color")(1); } catch (e) { value; }';
         }
     }
 
@@ -931,10 +961,11 @@ function tc_applyDirection(comp, layer, cfg, isOut) {
     var textProp = layer.property("ADBE Text Properties");
     var animators = textProp.property("ADBE Text Animators");
     var animator = animators.addProperty("ADBE Text Animator");
-    animator.name = prefix + " " + cfg.name + (ae.mask ? " [M]" : "");
+    var tags = (ae.mask ? " [M]" : "") + (ae.bgShape ? " [BG]" : "") + (ae.rgbHit ? " [RGB]" : "") + (ae.fxEffect ? " [EFX]" : "");
+    animator.name = prefix + " " + cfg.name + tags;
 
     var animProps = animator.property("ADBE Text Animator Properties");
-    tc_populateAnimatorProps(animProps, props, prefix, !!ae.mask);
+    tc_populateAnimatorProps(animProps, props, prefix, !!ae.mask, !!ae.accentColor);
 
     var selectors = animator.property("ADBE Text Selectors");
     for (var i = selectors.numProperties; i >= 1; i--) {
@@ -1024,7 +1055,7 @@ function tc_applyLoopFX(comp, layer, cfg) {
     animator.name = TC_PREFIX_FX + " " + cfg.name;
 
     var animProps = animator.property("ADBE Text Animator Properties");
-    tc_populateAnimatorProps(animProps, props, null);
+    tc_populateAnimatorProps(animProps, props, null, false, false);
 
     var selectors = animator.property("ADBE Text Selectors");
     for (var i = selectors.numProperties; i >= 1; i--) {
@@ -1041,8 +1072,8 @@ function tc_applyLoopFX(comp, layer, cfg) {
     tc_setAnchorGrouping(layer, cfg.basedOn, needsCenterPivot);
 
     var lines = [
-        'var spd = Math.max(0.05, effect("' + TC_PREFIX_FX + ' Speed")("Slider"));',
-        'var inten = effect("' + TC_PREFIX_FX + ' Intensity (%)")("Slider");',
+        'var spd = 2; try { spd = Math.max(0.05, effect("' + TC_PREFIX_FX + ' Speed")(1)); } catch (e) {}',
+        'var inten = 100; try { inten = effect("' + TC_PREFIX_FX + ' Intensity (%)")(1); } catch (e) {}',
         "var idx = textIndex - 1;"
     ];
 
@@ -1101,8 +1132,8 @@ function tc_applyCounter(layer, cfg) {
         rawText = "1000";
     }
 
-    // Parse prefix, number, suffix from current text (e.g. "$10,000" or "98.5%")
-    var match = rawText.match(/^([^0-9\-\.]*)([\-]?[0-9,\.]+)(.*)$/);
+    // Parse prefix, number, suffix from current text (e.g. "$10,000" or "98.5%", multiline safe)
+    var match = rawText.match(/^([^0-9\-\.]*)([\-]?[0-9,]+(?:\.[0-9]+)?)([\s\S]*)$/);
     var prefix = match ? match[1] : "";
     var numStr = match ? match[2].replace(/,/g, "") : "1000";
     var suffix = match ? match[3] : "";
@@ -1112,7 +1143,7 @@ function tc_applyCounter(layer, cfg) {
     var decimals = 0;
     var dotIdx = numStr.indexOf(".");
     if (dotIdx !== -1) {
-        decimals = numStr.length - dotIdx - 1;
+        decimals = Math.min(6, numStr.length - dotIdx - 1);
     }
 
     var effects = layer.property("ADBE Effect Parade");
@@ -1128,12 +1159,12 @@ function tc_applyCounter(layer, cfg) {
 
     var expr = [
         "/*TC_COUNTER*/",
-        'var dur = Math.max(0.05, effect("' + TC_PREFIX_NUM + ' Duration (s)")("Slider"));',
+        'var dur = 1.5; try { dur = Math.max(0.05, effect("' + TC_PREFIX_NUM + ' Duration (s)")(1)); } catch (e) {}',
         'try { dur = Math.max(0.05, marker.key("In").time - inPoint); } catch (e) {}',
-        'var v0 = effect("' + TC_PREFIX_NUM + ' Start Value")("Slider");',
-        'var v1 = effect("' + TC_PREFIX_NUM + ' End Value")("Slider");',
-        'var dec = Math.max(0, Math.round(effect("' + TC_PREFIX_NUM + ' Decimals")("Slider")));',
-        'var useCommas = effect("' + TC_PREFIX_NUM + ' Commas")("Checkbox") == 1;',
+        'var v0 = 0; try { v0 = effect("' + TC_PREFIX_NUM + ' Start Value")(1); } catch (e) {}',
+        'var v1 = ' + targetVal + '; try { v1 = effect("' + TC_PREFIX_NUM + ' End Value")(1); } catch (e) {}',
+        'var dec = ' + decimals + '; try { dec = clamp(Math.round(effect("' + TC_PREFIX_NUM + ' Decimals")(1)), 0, 10); } catch (e) {}',
+        'var useCommas = true; try { useCommas = effect("' + TC_PREFIX_NUM + ' Commas")(1) == 1; } catch (e) {}',
         "var t = clamp((time - inPoint) / dur, 0, 1);",
         "var e = (t >= 1) ? 1 : (t <= 0 ? 0 : 1 - Math.pow(2, -10 * t));",
         "var val = v0 + (v1 - v0) * e;",
@@ -1164,13 +1195,13 @@ function tc_applyTerminal(layer, cfg) {
 
     var expr = [
         "/*TC_TERMINAL*/",
-        'var dur = Math.max(0.05, effect("' + TC_PREFIX_TERM + ' Duration (s)")("Slider"));',
+        'var dur = 1.2; try { dur = Math.max(0.05, effect("' + TC_PREFIX_TERM + ' Duration (s)")(1)); } catch (e) {}',
         'try { dur = Math.max(0.05, marker.key("In").time - inPoint); } catch (e) {}',
-        'var blinkHz = Math.max(0.2, effect("' + TC_PREFIX_TERM + ' Blink Speed (Hz)")("Slider"));',
+        'var blinkHz = 2.5; try { blinkHz = Math.max(0.2, effect("' + TC_PREFIX_TERM + ' Blink Speed (Hz)")(1)); } catch (e) {}',
         "var full = String(value);",
         "var t = clamp((time - inPoint) / dur, 0, 1);",
         "var count = Math.floor(t * full.length);",
-        "var showCur = (Math.floor((time - inPoint) * blinkHz * 2) % 2) == 0;",
+        "var showCur = (Math.abs(Math.floor((time - inPoint) * blinkHz * 2)) % 2) == 0;",
         'full.slice(0, count) + (showCur ? "' + cursor + '" : " ");'
     ].join("\n");
 
@@ -1196,63 +1227,77 @@ function TextComposer_applyPreset(jsonStr) {
         return tc_jsonResponse(false, "Invalid preset payload: " + e.toString());
     }
 
+    var presetName = (cfg && cfg.name) ? String(cfg.name) : "Preset";
+    var direction = (cfg && cfg.direction) ? String(cfg.direction) : "in";
+    cfg.name = presetName;
+    cfg.direction = direction;
+
     var textLayers = [];
+    var skippedLocked = 0;
     for (var i = 0; i < selected.length; i++) {
         if (selected[i] instanceof TextLayer) {
-            textLayers.push(selected[i]);
+            if (selected[i].locked) {
+                skippedLocked++;
+            } else {
+                textLayers.push(selected[i]);
+            }
         }
     }
 
     if (textLayers.length === 0) {
+        if (skippedLocked > 0) {
+            return tc_jsonResponse(false, "Selected Text Layer" + (skippedLocked > 1 ? "s are" : " is") + " locked. Unlock first.");
+        }
         return tc_jsonResponse(false, "No Text Layers selected. Select a Text Layer and try again.");
     }
 
-    app.beginUndoGroup("Text Composer: " + cfg.name + " (" + cfg.direction.toUpperCase() + ")");
+    app.beginUndoGroup("Text Composer: " + presetName + " (" + direction.toUpperCase() + ")");
     try {
         for (var j = 0; j < textLayers.length; j++) {
             var layer = textLayers[j];
             var ae = cfg.ae || {};
 
-            if (cfg.direction === "fx") {
+            if (direction === "fx") {
                 tc_applyLoopFX(comp, layer, cfg);
                 if (ae.fxEffect) {
-                    tc_applyLayerEffect(layer, ae.fxEffect, cfg.direction);
+                    tc_applyLayerEffect(layer, ae.fxEffect, direction, TC_PREFIX_FX_EFX);
                 } else {
-                    tc_removeByPrefix(layer, TC_PREFIX_EFX);
+                    tc_removeByPrefix(layer, TC_PREFIX_FX_EFX);
                 }
-            } else if (cfg.direction === "counter") {
+            } else if (direction === "counter") {
                 tc_applyCounter(layer, cfg);
-            } else if (cfg.direction === "terminal") {
+            } else if (direction === "terminal") {
                 tc_applyTerminal(layer, cfg);
             } else {
-                if (cfg.direction === "in" || cfg.direction === "both") {
+                if (direction === "in" || direction === "both") {
                     tc_applyDirection(comp, layer, cfg, false);
                 }
-                if (cfg.direction === "out" || cfg.direction === "both") {
+                if (direction === "out" || direction === "both") {
                     tc_applyDirection(comp, layer, cfg, true);
                 }
                 if (ae.bgShape) {
-                    tc_ensureBgShape(comp, layer, ae.bgShape, ae.bgColor, cfg.direction);
-                } else {
+                    tc_ensureBgShape(comp, layer, ae.bgShape, ae.bgColor, direction);
+                } else if (!tc_hasAnimatorTag(layer, "[BG]")) {
                     tc_removeLinkedBg(comp, layer);
                 }
                 if (ae.rgbHit) {
-                    tc_applyRgbHit(layer, cfg.direction);
-                } else {
+                    tc_applyRgbHit(layer, direction);
+                } else if (!tc_hasAnimatorTag(layer, "[RGB]")) {
                     tc_removeByPrefix(layer, TC_PREFIX_RGB);
                 }
                 if (ae.fxEffect) {
-                    tc_applyLayerEffect(layer, ae.fxEffect, cfg.direction);
-                } else {
+                    tc_applyLayerEffect(layer, ae.fxEffect, direction, TC_PREFIX_EFX);
+                } else if (!tc_hasAnimatorTag(layer, "[EFX]")) {
                     tc_removeByPrefix(layer, TC_PREFIX_EFX);
                 }
             }
         }
         app.endUndoGroup();
+        var lockNote = skippedLocked > 0 ? " (skipped " + skippedLocked + " locked)" : "";
         return tc_jsonResponse(
             true,
-            "Applied '" + cfg.name + "' (" + cfg.direction.toUpperCase() + ") to " +
-            textLayers.length + " text layer" + (textLayers.length > 1 ? "s." : ".")
+            "Applied '" + presetName + "' (" + direction.toUpperCase() + ") to " +
+            textLayers.length + " text layer" + (textLayers.length > 1 ? "s" : "") + "." + lockNote
         );
     } catch (err) {
         app.endUndoGroup();
@@ -1273,13 +1318,19 @@ function TextComposer_clearSelected() {
     }
 
     var count = 0;
+    var skippedLocked = 0;
     app.beginUndoGroup("Text Composer: Clear Animations");
     try {
         for (var i = 0; i < selected.length; i++) {
             if (selected[i] instanceof TextLayer) {
+                if (selected[i].locked) {
+                    skippedLocked++;
+                    continue;
+                }
                 tc_removeByPrefix(selected[i], TC_PREFIX_IN);
                 tc_removeByPrefix(selected[i], TC_PREFIX_OUT);
                 tc_removeByPrefix(selected[i], TC_PREFIX_FX);
+                tc_removeByPrefix(selected[i], TC_PREFIX_FX_EFX);
                 tc_removeByPrefix(selected[i], TC_PREFIX_EFX);
                 tc_removeByPrefix(selected[i], TC_PREFIX_RGB);
                 tc_removeMask(selected[i]);
@@ -1292,11 +1343,15 @@ function TextComposer_clearSelected() {
         }
         app.endUndoGroup();
         if (count === 0) {
+            if (skippedLocked > 0) {
+                return tc_jsonResponse(false, "Selected Text Layer" + (skippedLocked > 1 ? "s are" : " is") + " locked. Unlock first.");
+            }
             return tc_jsonResponse(false, "No Text Layers selected.");
         }
+        var lockNote = skippedLocked > 0 ? " (skipped " + skippedLocked + " locked)" : "";
         return tc_jsonResponse(
             true,
-            "Cleared Text Composer animations from " + count + " text layer" + (count > 1 ? "s." : ".")
+            "Cleared Text Composer animations from " + count + " text layer" + (count > 1 ? "s" : "") + "." + lockNote
         );
     } catch (err) {
         app.endUndoGroup();

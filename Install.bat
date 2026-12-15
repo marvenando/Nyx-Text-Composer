@@ -18,8 +18,8 @@ if exist "%DEST%" (
     rmdir "%DEST%" 2>nul || rmdir /s /q "%DEST%" 2>nul
 )
 
-:: 1. Enable Adobe CEP PlayerDebugMode (AE 2021 - 2026+)
-for %%V in (10 11 12 13) do (
+:: 1. Enable Adobe CEP PlayerDebugMode (AE 2021 - 2027+)
+for %%V in (10 11 12 13 14) do (
     reg add "HKCU\Software\Adobe\CSXS.%%V" /v PlayerDebugMode /t REG_SZ /d 1 /f >nul 2>&1
 )
 
@@ -31,6 +31,7 @@ if errorlevel 1 (
     xcopy /E /I /Y /Q "%SRC%\CSXS" "%DEST%\CSXS" >nul
     xcopy /E /I /Y /Q "%SRC%\client" "%DEST%\client" >nul
     xcopy /E /I /Y /Q "%SRC%\host" "%DEST%\host" >nul
+    copy /Y "%SRC%\package.json" "%DEST%\package.json" >nul
 )
 
 :: 3. Done popup
