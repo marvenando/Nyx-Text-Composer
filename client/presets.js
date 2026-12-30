@@ -1,5 +1,5 @@
 /**
- * Text Composer - Curated Preset Catalog (32 Presets across 8 Categories)
+ * Text Composer - Curated Preset Catalog (108 Presets: 72 Transitions + 36 Loops & FX)
  * Each preset defines both its live UI preview metadata and its After Effects
  * ExtendScript animator parameters.
  */
@@ -72,7 +72,7 @@ window.TEXT_COMPOSER_PRESETS = [
     defaultStagger: 25,
     defaultOvershoot: 0,
     defaultBasedOn: "lines",
-    preview: { mode: "mask-left", unit: "words", ease: "expo" },
+    preview: { mode: "mask-left", unit: "whole", ease: "expo" },
     ae: {
       mask: true,
       ease: "expo",
@@ -623,7 +623,7 @@ window.TEXT_COMPOSER_PRESETS = [
       loopMode: "drift",
       loopSpeed: 1.0,
       loopIntensity: 100,
-      props: { tracking: 35 }
+      props: { tracking: 110 }
     }
   },
   {
@@ -1033,7 +1033,7 @@ window.TEXT_COMPOSER_PRESETS = [
     defaultStagger: 50,
     defaultOvershoot: 0,
     defaultBasedOn: "chars",
-    preview: { mode: "cyber-tracking", unit: "whole", ease: "glitch" },
+    preview: { mode: "cyber-tracking", unit: "chars", ease: "glitch" },
     ae: {
       ease: "glitch",
       centerPivot: true,
@@ -1610,6 +1610,531 @@ window.TEXT_COMPOSER_PRESETS = [
       loopIntensity: 100,
       fxEffect: "crtGlow",
       props: { opacity: 0 }
+    }
+  },
+
+  // ==================== 22. KINETIC & PHYSICS LOOPS FX ====================
+  {
+    id: "loop_heartbeat_double",
+    name: "Double Heartbeat",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "heartbeat", "pulse", "beat", "music", "thump"],
+    sampleText: "PULSE",
+    defaultDuration: 1.0,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "all",
+    preview: { mode: "loop-heartbeat", unit: "whole", ease: "linear" },
+    ae: {
+      loopMode: "heartbeat",
+      loopSpeed: 1.15,
+      loopIntensity: 100,
+      centerPivot: true,
+      controls: [
+        { name: "Scale Amount (%)", value: 20 },
+        { name: "Second Beat (%)", value: 58 }
+      ],
+      props: { scale: [120, 120] }
+    }
+  },
+  {
+    id: "loop_squash_bounce",
+    name: "Squash & Stretch Bounce",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "bounce", "squash", "stretch", "cartoon", "playful"],
+    sampleText: "BOUNCE",
+    defaultDuration: 1.1,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "chars",
+    preview: { mode: "loop-squash-bounce", unit: "chars", ease: "linear" },
+    ae: {
+      loopMode: "squashBounce",
+      loopSpeed: 1.35,
+      loopIntensity: 100,
+      centerPivot: false,
+      controls: [
+        { name: "Jump Height (px)", value: 28 },
+        { name: "Squash Amount (%)", value: 26 },
+        { name: "Wave Spread", value: 0.55 }
+      ],
+      props: { position: [0, -28], scale: [126, 76] }
+    }
+  },
+  {
+    id: "loop_orbit_float",
+    name: "Zero-G Orbit Float",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "orbit", "float", "zero-g", "smooth", "circle"],
+    sampleText: "ORBIT",
+    defaultDuration: 1.6,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "chars",
+    preview: { mode: "loop-orbit", unit: "chars", ease: "linear" },
+    ae: {
+      loopMode: "orbit",
+      loopSpeed: 1.5,
+      loopIntensity: 100,
+      centerPivot: true,
+      controls: [
+        { name: "Radius X (px)", value: 12 },
+        { name: "Radius Y (px)", value: 12 },
+        { name: "Wave Spread", value: 0.85 }
+      ],
+      props: { position: [12, 12] }
+    }
+  },
+  {
+    id: "loop_figure8_sway",
+    name: "Figure-8 Drift",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "figure8", "drift", "infinity", "sway", "smooth"],
+    sampleText: "DRIFT 8",
+    defaultDuration: 1.8,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "chars",
+    preview: { mode: "loop-figure8", unit: "chars", ease: "linear" },
+    ae: {
+      loopMode: "figure8",
+      loopSpeed: 1.2,
+      loopIntensity: 100,
+      centerPivot: true,
+      controls: [
+        { name: "Width X (px)", value: 16 },
+        { name: "Height Y (px)", value: 8 },
+        { name: "Tilt Angle (deg)", value: 5 },
+        { name: "Wave Spread", value: 0.6 }
+      ],
+      props: { position: [16, 8], rotation: 5 }
+    }
+  },
+  {
+    id: "loop_skew_march",
+    name: "Kinetic Skew Wave",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "skew", "slant", "poster", "editorial", "wave"],
+    sampleText: "SLANT",
+    defaultDuration: 1.2,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "chars",
+    preview: { mode: "loop-skew", unit: "chars", ease: "linear" },
+    ae: {
+      loopMode: "wave",
+      loopSpeed: 2.0,
+      loopIntensity: 100,
+      centerPivot: false,
+      controls: [
+        { name: "Skew Angle (deg)", value: 22 },
+        { name: "Wave Spread", value: 0.7 }
+      ],
+      props: { skew: 22 }
+    }
+  },
+
+  // ==================== 23. TYPOGRAPHY, TRACKING & COLOR FX ====================
+  {
+    id: "loop_breathing_track",
+    name: "Breathing Tracking",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "tracking", "breathe", "luxury", "cinema", "spacing"],
+    sampleText: "BREATHE",
+    defaultDuration: 1.8,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "chars",
+    preview: { mode: "loop-breathe-track", unit: "whole", ease: "linear" },
+    ae: {
+      loopMode: "pulse",
+      loopSpeed: 1.1,
+      loopIntensity: 100,
+      centerPivot: true,
+      controls: [
+        { name: "Min Tracking", value: 0 },
+        { name: "Max Tracking", value: 180 }
+      ],
+      props: { tracking: 180 }
+    }
+  },
+  {
+    id: "loop_mexican_wave",
+    name: "Mexican Wave Highlight",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "wave", "highlight", "color", "social", "captions"],
+    sampleText: "STADIUM",
+    defaultDuration: 1.4,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "chars",
+    preview: { mode: "loop-mexican-wave", unit: "chars", ease: "linear" },
+    ae: {
+      loopMode: "shimmer",
+      loopSpeed: 1.5,
+      loopIntensity: 100,
+      centerPivot: true,
+      accentColor: [0.98, 0.66, 0.44, 1],
+      controls: [
+        { name: "Jump Height (px)", value: 18 },
+        { name: "Scale Boost (%)", value: 18 },
+        { name: "Wave Width", value: 3.5 }
+      ],
+      props: { position: [0, -18], scale: [118, 118], fillColor: [0.98, 0.66, 0.44, 1] }
+    }
+  },
+  {
+    id: "loop_police_siren",
+    name: "Alert Siren Pulse",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "siren", "alert", "red", "blue", "flash", "police"],
+    sampleText: "ALERT",
+    defaultDuration: 1.0,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "all",
+    preview: { mode: "loop-siren", unit: "whole", ease: "linear" },
+    ae: {
+      loopMode: "dualColor",
+      loopSpeed: 2.8,
+      loopIntensity: 100,
+      centerPivot: true,
+      fxEffect: "sirenGlow",
+      accentColor: [1.0, 0.16, 0.29, 1],
+      accentColor2: [0.18, 0.55, 1.0, 1],
+      controls: [
+        { name: "Glow Intensity", value: 1.15 },
+        { name: "Glow Radius", value: 30 }
+      ],
+      props: { fillColor: [1.0, 0.16, 0.29, 1] }
+    }
+  },
+  {
+    id: "loop_gold_gleam",
+    name: "Luxury Gold Gleam",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "gold", "luxury", "shine", "glint", "fashion"],
+    sampleText: "GOLDEN",
+    defaultDuration: 1.6,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "chars",
+    preview: { mode: "loop-gold-gleam", unit: "chars", ease: "linear" },
+    ae: {
+      loopMode: "shimmer",
+      loopSpeed: 1.15,
+      loopIntensity: 100,
+      centerPivot: true,
+      fxEffect: "goldGlow",
+      accentColor: [1.0, 0.84, 0.42, 1],
+      controls: [
+        { name: "Scale Boost (%)", value: 6 },
+        { name: "Sweep Width", value: 3.5 },
+        { name: "Glow Intensity", value: 0.95 }
+      ],
+      props: { fillColor: [1.0, 0.84, 0.42, 1], scale: [106, 106] }
+    }
+  },
+  {
+    id: "loop_type_blink",
+    name: "Type Blink Chase",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "marquee", "opacity", "chase", "lights", "sign"],
+    sampleText: "MARQUEE",
+    defaultDuration: 1.4,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "chars",
+    preview: { mode: "loop-marquee-fade", unit: "chars", ease: "linear" },
+    ae: {
+      loopMode: "marqueeOpacity",
+      loopSpeed: 2.0,
+      loopIntensity: 100,
+      controls: [
+        { name: "Min Opacity (%)", value: 20 },
+        { name: "Wave Spread", value: 0.65 }
+      ],
+      props: { opacity: 20 }
+    }
+  },
+
+  // ==================== 24. 3D CONTINUOUS LOOPS ====================
+  {
+    id: "loop_3d_helix",
+    name: "3D Helix Wave",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "3d", "helix", "ribbon", "spiral", "wave"],
+    sampleText: "HELIX",
+    defaultDuration: 1.6,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "chars",
+    preview: { mode: "loop-3d-helix", unit: "chars", ease: "linear" },
+    ae: {
+      perChar3D: true,
+      loopMode: "wave",
+      loopSpeed: 1.7,
+      loopIntensity: 100,
+      centerPivot: true,
+      controls: [
+        { name: "Tilt X (deg)", value: 35 },
+        { name: "Height Y (px)", value: 14 },
+        { name: "Depth Z (px)", value: 45 },
+        { name: "Wave Spread", value: 0.7 }
+      ],
+      props: { rotationX: 35, position3D: [0, 14, 45] }
+    }
+  },
+  {
+    id: "loop_3d_turntable",
+    name: "3D Coin Flip Loop",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "3d", "spin", "flip", "coin", "turntable"],
+    sampleText: "SPIN 3D",
+    defaultDuration: 2.0,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "chars",
+    preview: { mode: "loop-3d-flip", unit: "chars", ease: "linear" },
+    ae: {
+      perChar3D: true,
+      loopMode: "spinCycle",
+      loopSpeed: 0.7,
+      loopIntensity: 100,
+      centerPivot: true,
+      controls: [
+        { name: "Flip Angle (deg)", value: 360 },
+        { name: "Letter Delay", value: 0.08 }
+      ],
+      props: { rotationY: 360 }
+    }
+  },
+  {
+    id: "loop_3d_perspective_tilt",
+    name: "3D Breathing Tilt",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "3d", "tilt", "parallax", "card", "saas", "clean"],
+    sampleText: "TILT 3D",
+    defaultDuration: 2.2,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "all",
+    preview: { mode: "loop-3d-tilt", unit: "whole", ease: "linear" },
+    ae: {
+      perChar3D: true,
+      loopMode: "tilt3D",
+      loopSpeed: 1.0,
+      loopIntensity: 100,
+      centerPivot: true,
+      controls: [
+        { name: "Tilt Y (deg)", value: 16 },
+        { name: "Tilt X (deg)", value: 10 }
+      ],
+      props: { rotationY: 16, rotationX: 10 }
+    }
+  },
+
+  // ==================== 25. GLITCH, CYBER & DIGITAL FX ====================
+  {
+    id: "loop_cipher_idle",
+    name: "Matrix Cipher Loop",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "matrix", "cipher", "hacker", "scramble", "code"],
+    sampleText: "CIPHER",
+    defaultDuration: 1.2,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "chars",
+    preview: { mode: "loop-cipher", unit: "chars", ease: "linear" },
+    ae: {
+      loopMode: "cipherLoop",
+      loopSpeed: 10,
+      loopIntensity: 100,
+      fxEffect: "matrixGlow",
+      accentColor: [0.35, 1.0, 0.65, 1],
+      controls: [
+        { name: "Char Offset", value: 18 },
+        { name: "Scramble Rate (%)", value: 24 },
+        { name: "Glow Intensity", value: 1.1 }
+      ],
+      props: { charOffset: 18, fillColor: [0.35, 1.0, 0.65, 1] }
+    }
+  },
+  {
+    id: "loop_rgb_split_pulse",
+    name: "Chromatic Split Pulse",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "rgb", "chromatic", "split", "glitch", "beat"],
+    sampleText: "CHROMA",
+    defaultDuration: 1.0,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "all",
+    preview: { mode: "loop-rgb-pulse", unit: "whole", ease: "linear" },
+    ae: {
+      loopMode: "chromaPulse",
+      loopSpeed: 1.4,
+      loopIntensity: 100,
+      centerPivot: true,
+      fxEffect: "rgbPulse",
+      controls: [
+        { name: "Split Distance (px)", value: 16 },
+        { name: "Scale Punch (%)", value: 4 },
+        { name: "Decay Speed", value: 10 }
+      ],
+      props: { scale: [104, 104] }
+    }
+  },
+  {
+    id: "loop_glitch_slice",
+    name: "Digital Slice Glitch",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "glitch", "slice", "tear", "cyber", "burst"],
+    sampleText: "SLICE",
+    defaultDuration: 1.2,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "chars",
+    preview: { mode: "loop-glitch-slice", unit: "chars", ease: "linear" },
+    ae: {
+      loopMode: "glitchBurst",
+      loopSpeed: 6,
+      loopIntensity: 100,
+      centerPivot: true,
+      fxEffect: "digitalSlice",
+      controls: [
+        { name: "Shift X (px)", value: 22 },
+        { name: "Skew Angle (deg)", value: 26 },
+        { name: "Tear Height (px)", value: 9 },
+        { name: "Burst Chance (%)", value: 30 }
+      ],
+      props: { position: [22, 0], skew: 26 }
+    }
+  },
+  {
+    id: "loop_pixel_flicker",
+    name: "8-Bit Strobe Pop",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "arcade", "8bit", "retro", "gaming", "bounce"],
+    sampleText: "ARCADE",
+    defaultDuration: 1.0,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "chars",
+    preview: { mode: "loop-arcade-bounce", unit: "chars", ease: "linear" },
+    ae: {
+      loopMode: "arcadeBounce",
+      loopSpeed: 8,
+      loopIntensity: 100,
+      centerPivot: true,
+      fxEffect: "crtGlow",
+      controls: [
+        { name: "Hop Height (px)", value: 10 },
+        { name: "Scale Pop (%)", value: 10 },
+        { name: "Glow Intensity", value: 1.3 }
+      ],
+      props: { position: [0, -10], scale: [110, 110] }
+    }
+  },
+
+  // ==================== 26. ORGANIC, ATMOSPHERIC & ANALOG FX ====================
+  {
+    id: "loop_underwater_drift",
+    name: "Underwater Float",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "underwater", "water", "liquid", "dreamy", "ripple"],
+    sampleText: "ABYSS",
+    defaultDuration: 2.0,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "chars",
+    preview: { mode: "loop-underwater", unit: "chars", ease: "linear" },
+    ae: {
+      loopMode: "wave",
+      loopSpeed: 1.0,
+      loopIntensity: 100,
+      centerPivot: true,
+      fxEffect: "underwater",
+      controls: [
+        { name: "Bob Height (px)", value: 10 },
+        { name: "Tilt Angle (deg)", value: 3 },
+        { name: "Ripple Amount", value: 8 },
+        { name: "Ripple Size", value: 48 }
+      ],
+      props: { position: [0, 10], rotation: 3 }
+    }
+  },
+  {
+    id: "loop_heat_mirage",
+    name: "Heat Haze Mirage",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "heat", "mirage", "haze", "shimmer", "summer", "fire"],
+    sampleText: "MIRAGE",
+    defaultDuration: 1.6,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "all",
+    preview: { mode: "loop-heat-mirage", unit: "whole", ease: "linear" },
+    ae: {
+      loopMode: "shimmerBlur",
+      loopSpeed: 2.2,
+      loopIntensity: 100,
+      centerPivot: true,
+      fxEffect: "heatHaze",
+      controls: [
+        { name: "Blur Y (px)", value: 5 },
+        { name: "Haze Amount", value: 7 },
+        { name: "Haze Size", value: 22 },
+        { name: "Rise Speed", value: 55 }
+      ],
+      props: { blur: [0, 5] }
+    }
+  },
+  {
+    id: "loop_film_gate_weave",
+    name: "16mm Film Gate Weave",
+    category: "loops",
+    isLoop: true,
+    tags: ["loop", "fx", "film", "16mm", "projector", "vintage", "analog", "cinema"],
+    sampleText: "16MM",
+    defaultDuration: 1.4,
+    defaultStagger: 0,
+    defaultOvershoot: 0,
+    defaultBasedOn: "all",
+    preview: { mode: "loop-gate-weave", unit: "whole", ease: "linear" },
+    ae: {
+      loopMode: "gateWeave",
+      loopSpeed: 18,
+      loopIntensity: 100,
+      centerPivot: true,
+      fxEffect: "filmWarmth",
+      controls: [
+        { name: "Jitter X (px)", value: 3 },
+        { name: "Jitter Y (px)", value: 2 },
+        { name: "Tilt Angle (deg)", value: 0.6 },
+        { name: "Flicker Opacity (%)", value: 82 },
+        { name: "Halation Intensity", value: 0.45 }
+      ],
+      props: { position: [3, 2], rotation: 0.6, opacity: 82 }
     }
   }
 ];

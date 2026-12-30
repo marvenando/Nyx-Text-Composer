@@ -47,12 +47,24 @@
   CSInterface.prototype.getSystemPath = function (pathType) {
     if (typeof window.__adobe_cep__ !== "undefined") {
       try {
-        var path = decodeURI(window.__adobe_cep__.getSystemPath(pathType));
+        var raw = window.__adobe_cep__.getSystemPath(pathType);
+        var path;
+        try {
+          path = decodeURI(raw);
+        } catch (decodeErr) {
+          path = String(raw || "").replace(/%20/g, " ");
+        }
         if (path.indexOf("file://") === 0) {
-          path = path.replace(/^file:\/\/\/?/, "");
-          // Keep leading slash on macOS/Linux, strip leading slash before drive letter on Windows
-          if (!/^[A-Za-z]:/.test(path)) {
-            path = "/" + path;
+          var rest = path.slice(7);
+          if (rest.indexOf("/") === 0) {
+            var stripped = rest.slice(1);
+            // Keep leading slash on macOS/Linux, strip leading slash before drive letter on Windows
+            path = /^[A-Za-z]:/.test(stripped) ? stripped : rest;
+          } else if (rest.length > 0) {
+            // Preserve Windows UNC host prefix: file://server/share/... -> //server/share/...
+            path = "//" + rest;
+          } else {
+            path = "";
           }
         }
         return path;
